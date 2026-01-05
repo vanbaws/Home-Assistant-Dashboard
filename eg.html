@@ -1,0 +1,161 @@
+views:
+  - type: sections
+    max_columns: 4
+    title: EG
+    path: eg
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            icon: mdi:fridge
+            heading_style: title
+            heading: Licht
+          - type: custom:mushroom-light-card
+            name: Wintergarten
+            use_light_color: true
+            show_brightness_control: false
+            show_color_temp_control: false
+            show_color_control: false
+            entity: light.licht_wintergarten
+          - type: custom:mushroom-light-card
+            name: Obergeschoss
+            use_light_color: true
+            show_brightness_control: false
+            show_color_temp_control: false
+            show_color_control: false
+            entity: light.licht_ewelink_og
+          - type: custom:mushroom-light-card
+            name: Haus
+            entity: light.licht_haus
+            use_light_color: true
+      - type: grid
+        cards:
+          - show_name: true
+            show_icon: true
+            type: button
+            entity: switch.heizlufter_girier_smart_plug_toilette_eg
+            icon: mdi:radiator
+            grid_options:
+              columns: 6
+              rows: 2
+            name: 'Heizlüfter '
+          - show_name: true
+            show_icon: true
+            type: button
+            entity: switch.tv_sonoff_smart_plug_wohnzimmer_eg
+            name: TV
+            icon: mdi:television
+      - type: grid
+        cards:
+          - type: heading
+            icon: mdi:fridge
+            heading_style: title
+            heading: 'Heizungen '
+          - type: custom:mushroom-climate-card
+            name: Wohnzimmer
+            show_temperature_control: true
+            grid_options:
+              columns: 12
+              rows: 2
+            entity: climate.eg
+          - type: custom:mushroom-climate-card
+            entity: climate.thermostat_sonoff_esszimmer_eg
+            name: Esszimmer
+            icon: mdi:radiator
+            show_temperature_control: true
+            grid_options:
+              columns: 12
+              rows: 2
+      - type: grid
+        cards:
+          - type: custom:auto-entities
+            card:
+              type: entities
+              title: Klima UG
+              show_header_toggle: false
+            filter:
+              template: |
+                {% set label_id = 'eg' %}
+                {% set ns = namespace(sensors=[]) %}
+
+                {% for e in label_entities(label_id) -%}
+                  {% set d_class = state_attr(e, 'device_class') %}
+                  {% if d_class in ['temperature', 'humidity'] %}
+                    {# 1. Basis-Namen ermitteln (entfernt 'Temperatur', 'Humidity' etc. für die Gruppierung) #}
+                    {% set name = state_attr(e, 'friendly_name') or e %}
+                    {% set base_name = name | replace('Temperature', '') 
+                                            | replace('Humidity', '') 
+                                            | replace('Temperatur', '') 
+                                            | replace('Luftfeuchtigkeit', '') 
+                                            | replace('feuchtigkeit', '') 
+                                            | trim %}
+                    
+                    {# 2. Priorität festlegen: Temperatur = 0, Luftfeuchtigkeit = 1 #}
+                    {% set prio = '0' if d_class == 'temperature' else '1' %}
+                    
+                    {# 3. In Liste speichern mit Sortierschlüssel (BasisName_Prio) #}
+                    {% set ns.sensors = ns.sensors + [{'id': e, 'key': base_name ~ '_' ~ prio}] %}
+                  {% endif %}
+                {%- endfor %}
+
+                {# Sortierte Ausgabe der IDs #}
+                {% for s in ns.sensors | sort(attribute='key') -%}
+                  {{ s.id }},
+                {%- endfor %}
+            show_empty: false
+      - type: grid
+        cards:
+          - type: custom:auto-entities
+            card:
+              type: entities
+              title: Aktueller Stromverbrauch EG
+              show_header_toggle: false
+            filter:
+              template: |
+                {% set label_id = 'eg' %}
+                {% set threshold = 1.0 %}
+                {% for e in label_entities(label_id) -%}
+                  {% set state_val = states(e) | float(-1) %}
+                  {% set unit = state_attr(e, 'unit_of_measurement') %}
+                  {% set dev_class = state_attr(e, 'device_class') %}
+                  
+                  {# Prüfen: Wert > 1.0 UND (Einheit ist Watt ODER Klasse ist Power) #}
+                  {% if state_val > threshold and (unit == 'W' or dev_class == 'power') %}
+                    {{ e }},
+                  {% endif %}
+                {%- endfor %}
+            show_empty: false
+            sort:
+              method: state
+              reverse: true
+              numeric: true
+      - type: grid
+        cards:
+          - type: custom:auto-entities
+            show_empty: false
+            card:
+              type: entities
+              title: Offene Fenster & Türen (EG)
+              show_header_toggle: false
+            filter:
+              template: |
+                {% set labels = ['eg'] %}
+                {% set ns = namespace(entities=[]) %}
+                {% for l in labels %}
+                  {% set ns.entities = ns.entities + label_entities(l) %}
+                  {% for d in label_devices(l) %}
+                    {% set ns.entities = ns.entities + device_entities(d) %}
+                  {% endfor %}
+                {% endfor %}
+                {% for e in ns.entities | unique %}
+                  {% if e.startswith('binary_sensor.') and is_state(e, 'on') %}
+                    {% set dev_class = state_attr(e, 'device_class') %}
+                    {% set name = e.lower() %}
+                    {% if dev_class in ['window', 'door', 'garage_door', 'opening'] or 
+                          'fenster' in name or 'tur' in name or 'door' in name or 'contact' in name %}
+                      {% if 'cloud' not in name and 'bridge' not in name and 'tastensperre' not in name and 'verschlüsselung' not in name %}
+                        {{ e }},
+                      {% endif %}
+                    {% endif %}
+                  {% endif %}
+                {% endfor %}
